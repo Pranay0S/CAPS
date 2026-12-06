@@ -5,13 +5,18 @@ const WINDOW_MS = 60_000;
 const MAX_TLM = 3000;      // ~5 min at 10 Hz kept client-side for charts
 const MAX_EVENTS = 5000;
 const MAX_LOG_ROWS = 1000;
+const MAX_RUNS = 200;
 const LEVELS = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
+const OCCLUSION_KPA = 40;  // PUMP_OCCLUSION_KPA in firmware/include/fw/fw_config.h
+const PRESS_METER_MAX = 50;
+const TITLE = document.title;
 
 const $ = (id) => document.getElementById(id);
 
 const state = {
   tlm: [],
   events: [],
+  runs: [],          // one entry per ground-truth attack period, see trackRuns()
   latest: null,
   hoverTick: null,
 };
@@ -20,11 +25,31 @@ const state = {
 
 const fmt = (v, d = 1) => (v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(d));
 const secs = (ms) => (ms == null ? '' : (ms / 1000).toFixed(1));
+const signed = (v, d = 1) => (v == null || Number.isNaN(v) ? '' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d));
 
 function setBadge(el, text, tone) {
   el.textContent = text;
   if (tone) el.dataset.tone = tone;
   else delete el.dataset.tone;
+}
+
+function setDelta(el, delta, decimals, threshold) {
+  if (delta == null || Number.isNaN(delta)) {
+    el.textContent = '';
+    return;
+  }
+  el.textContent = 'Δ ' + signed(delta, decimals);
+  if (threshold != null && Math.abs(delta) > threshold) el.dataset.tone = 'warning';
+  else delete el.dataset.tone;
+}
+
+function setMeter(fill, value, max, tone) {
+  const pct = Math.max(0, Math.min(1, (value ?? 0) / max)) * 100;
+  fill.style.width = pct + '%';
+  const meter = fill.parentElement;
+  meter.setAttribute('aria-valuenow', fmt(value, 1));
+  if (tone) meter.dataset.tone = tone;
+  else delete meter.dataset.tone;
 }
 
 const STATE_TONE = { RUNNING: 'good', COMPLETE: 'good', PAUSED: 'warning', ALARM: 'critical' };
@@ -34,15 +59,141 @@ function renderStatus(t) {
   setBadge($('st-state'), t.state, STATE_TONE[t.state]);
   setBadge($('st-alarm'), t.alarm, t.alarm === 'NONE' ? null : 'critical');
   setBadge($('st-attack'), t.attack, t.attack === 'NONE' ? null : 'serious');
-  setBadge($('st-anomaly'), t.anomaly.replaceAll('|', ' · '), t.anomaly === 'NONE' ? null : 'warning');
+  setBadge($('st-anomaly'), t.anomaly.replaceAll('|', ' '), t.anomaly === 'NONE' ? null : 'warning');
+  renderVerdict(t);
   $('st-time').textContent = `${secs(t.tick_ms)} s`;
 
+  if (document.body.dataset.pump !== t.state) document.body.dataset.pump = t.state;
+  const title = t.state === 'ALARM' ? 'ALARM ' + t.alarm + ' | ' + TITLE : TITLE;
+  if (document.title !== title) document.title = title;
+
   $('t-target').textContent = fmt(t.target_rate, 1);
+  $('t-vtbi').textContent = t.vtbi > 0 ? 'VTBI ' + fmt(t.vtbi, 1) + ' ml' : 'VTBI no limit';
+
   $('t-flow').textContent = fmt(t.flow_meas, 1);
   $('t-flow-true').textContent = fmt(t.flow_true, 1);
+  setDelta($('t-flow-delta'), t.flow_meas - t.flow_true, 1, Math.max(5, 0.1 * t.target_rate));
+
   $('t-press').textContent = fmt(t.pressure_meas, 1);
-  $('t-vol').textContent = `${fmt(t.volume_est, 3)} / ${fmt(t.volume_true, 3)}`;
+  $('t-press-true').textContent = fmt(t.pressure_true, 1);
+  setDelta($('t-press-delta'), t.pressure_meas - t.pressure_true, 1, 5);
+  const p = t.pressure_meas ?? 0;
+  setMeter($('m-press'), p, PRESS_METER_MAX,
+    p >= OCCLUSION_KPA ? 'critical' : p >= 0.75 * OCCLUSION_KPA ? 'warning' : null);
+
+  $('t-vol').textContent = fmt(t.volume_est, 3);
+  $('t-vol-true').textContent = fmt(t.volume_true, 3);
+  setDelta($('t-vol-delta'), t.volume_est - t.volume_true, 3);
+
   $('t-duty').textContent = fmt(t.duty * 100, 1);
+  setMeter($('m-duty'), t.duty * 100, 100);
+}
+
+$('m-press-limit').style.left = (OCCLUSION_KPA / PRESS_METER_MAX) * 100 + '%';
+$('m-press-limit').title = 'Occlusion limit ' + OCCLUSION_KPA + ' kPa';
+$('m-press').parentElement.setAttribute('aria-valuemax', String(PRESS_METER_MAX));
+
+// ---- attack runs & detection -------------------------------------------------------
+//
+// A run is one stretch of telemetry with the same ground-truth attack. It counts as
+// detected at the first tick inside it where the firmware reacts: a monitor flag,
+// or a new alarm (RAM tamper shows up as MEM_CORRUPT, not as a monitor flag).
+
+let runsDirty = true;
+
+function trackRuns(t, prev) {
+  const last = state.runs[state.runs.length - 1];
+  const live = last && last.end == null ? last : null;
+  if (live && live.attack !== t.attack) {
+    live.end = t.tick_ms;
+    runsDirty = true;
+  }
+  if (t.attack === 'NONE') return;
+
+  let run = live && live.end == null ? live : null;
+  if (!run) {
+    // compare against the alarm from before the attack: a tamper trips MEM_CORRUPT on its first frame
+    run = { attack: t.attack, start: t.tick_ms, end: null, alarmBefore: prev ? prev.alarm : 'NONE', detectedAt: null, by: null };
+    state.runs.push(run);
+    if (state.runs.length > MAX_RUNS) state.runs.shift();
+    runsDirty = true;
+  }
+  if (run.detectedAt == null) {
+    if (t.anomaly !== 'NONE') {
+      run.detectedAt = t.tick_ms;
+      run.by = t.anomaly.replaceAll('|', ', ');
+      runsDirty = true;
+    } else if (t.alarm !== 'NONE' && t.alarm !== run.alarmBefore) {
+      run.detectedAt = t.tick_ms;
+      run.by = t.alarm + ' alarm';
+      runsDirty = true;
+    }
+  }
+}
+
+function liveRun() {
+  const last = state.runs[state.runs.length - 1];
+  return last && last.end == null ? last : null;
+}
+
+function renderVerdict(t) {
+  const el = $('st-verdict');
+  const run = liveRun();
+  if (run && run.detectedAt != null) {
+    const lag = run.detectedAt - run.start;
+    setBadge(el, lag === 0 ? 'Detected on first frame' : 'Detected after ' + secs(lag) + ' s', 'good');
+  } else if (run) {
+    setBadge(el, 'Undetected for ' + secs(t.tick_ms - run.start) + ' s', 'serious');
+  } else if (t.anomaly !== 'NONE') {
+    setBadge(el, 'Flags with no attack', 'warning');
+  } else {
+    setBadge(el, 'No attack', null);
+  }
+}
+
+function runOutcome(run) {
+  if (run.detectedAt != null) {
+    const lag = run.detectedAt - run.start;
+    return ['detected', lag === 0 ? 'Detected on the first attacked frame' : 'Detected after ' + secs(lag) + ' s'];
+  }
+  if (run.end == null) return ['pending', 'Not detected yet'];
+  return ['missed', 'Missed'];
+}
+
+function renderRuns() {
+  if (!runsDirty) return;
+  runsDirty = false;
+  const list = $('runs');
+  const items = state.runs.slice().reverse().map((run) => {
+    const li = document.createElement('li');
+    li.className = 'run';
+    const [outcome, text] = runOutcome(run);
+    li.dataset.outcome = outcome;
+    if (run.end == null) li.dataset.live = '';
+    const name = document.createElement('span');
+    name.className = 'run-name';
+    name.textContent = run.attack;
+    const time = document.createElement('span');
+    time.className = 'run-time';
+    time.textContent = run.end == null ? 'from ' + secs(run.start) + ' s' : secs(run.start) + '–' + secs(run.end) + ' s';
+    const out = document.createElement('span');
+    out.className = 'run-outcome';
+    out.textContent = text;
+    li.append(name, time, out);
+    if (run.by) {
+      const by = document.createElement('span');
+      by.className = 'run-by';
+      by.textContent = 'by ' + run.by;
+      by.title = by.textContent;
+      li.append(by);
+    }
+    return li;
+  });
+  list.replaceChildren(...items);
+  $('runs-empty').hidden = items.length > 0;
+  const done = state.runs.filter((r) => r.end != null || r.detectedAt != null);
+  const caught = done.filter((r) => r.detectedAt != null).length;
+  $('runs-score').textContent = done.length ? caught + ' of ' + done.length + ' detected' : '';
 }
 
 // ---- charts --------------------------------------------------------------------------
@@ -77,7 +228,7 @@ class LineChart {
     this.thresholds = thresholds;
     this.minMax = minMax;
     this.decimals = decimals;
-    this.pad = { l: 44, r: 12, t: 10, b: 22 };
+    this.pad = { l: 44, r: 12, t: 16, b: 22 };   // top padding holds the monitor-flag lane
     this.renderLegend(legendEl);
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
@@ -90,6 +241,7 @@ class LineChart {
       items.push(`<li><span class="swatch dashed" style="border-color:var(${th.color})"></span>${th.label}</li>`);
     }
     items.push('<li><span class="swatch band"></span>attack active</li>');
+    items.push('<li><span class="swatch flag"></span>monitor flag</li>');
     el.innerHTML = items.join('');
   }
 
@@ -133,32 +285,44 @@ class LineChart {
 
     const colors = {
       grid: cssVar('--grid'), text: cssVar('--text-3'), band: cssVar('--attack-band'), surface: cssVar('--surface'),
+      flag: cssVar('--warning'),
     };
+    const plotR = w - pad.r;
 
-    // attack bands (ground truth)
+    // attack bands (ground truth); a new band starts whenever the attack changes
+    const bands = [];
+    for (const d of visible) {
+      const open = bands[bands.length - 1];
+      if (open && open.end == null && open.name !== d.attack) open.end = d.tick_ms;
+      if (d.attack !== 'NONE' && (!open || open.end != null)) bands.push({ name: d.attack, start: d.tick_ms, end: null });
+    }
     ctx.font = '11px ' + cssVar('--mono');
-    let runStart = null;
-    let runName = null;
-    const flush = (endTick) => {
-      const x0 = Math.max(pad.l, this.xOf(runStart));
-      const x1 = Math.min(w - pad.r, this.xOf(endTick));
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    bands.forEach((b, i) => {
+      const x0 = Math.max(pad.l, this.xOf(b.start));
+      const x1 = Math.min(plotR, this.xOf(b.end ?? last));
       ctx.fillStyle = colors.band;
       ctx.fillRect(x0, pad.t, Math.max(2, x1 - x0), h - pad.t - pad.b);
-      if (x1 - x0 > 40) {
+      // label it if the text fits before the next band (narrow spikes still get a name)
+      const room = (i + 1 < bands.length ? this.xOf(bands[i + 1].start) : plotR) - x0;
+      if (ctx.measureText(b.name).width + 8 <= room) {
         ctx.fillStyle = colors.text;
-        ctx.fillText(runName, x0 + 4, pad.t + 12);
+        ctx.fillText(b.name, x0 + 4, pad.t + 13);
       }
-    };
-    for (const d of visible) {
-      if (d.attack !== 'NONE' && runStart === null) {
-        runStart = d.tick_ms;
-        runName = d.attack;
-      } else if (d.attack === 'NONE' && runStart !== null) {
-        flush(d.tick_ms);
-        runStart = null;
+    });
+
+    // monitor-flag lane above the plot: one mark per flagged control period
+    if (visible.length > 1) {
+      const period = Math.max(1, visible[1].tick_ms - visible[0].tick_ms);
+      const pw = Math.max(2, (period / WINDOW_MS) * (w - pad.l - pad.r));
+      ctx.fillStyle = colors.flag;
+      for (const d of visible) {
+        if (d.anomaly === 'NONE') continue;
+        const x = this.xOf(d.tick_ms) - pw;
+        ctx.fillRect(Math.max(pad.l, x), pad.t - 11, pw, 6);
       }
     }
-    if (runStart !== null) flush(last);
 
     // grid + y axis
     ctx.strokeStyle = colors.grid;
@@ -282,17 +446,23 @@ for (const chart of charts) {
   chart.canvas.addEventListener('mousemove', (ev) => {
     const r = chart.canvas.getBoundingClientRect();
     const x = ev.clientX - r.left;
-    state.hoverTick = chart.tickAt(x);
-    const rec = nearest(state.tlm, state.hoverTick);
-    if (!rec || x < chart.pad.l) {
+    const tick = chart.tickAt(x);
+    const rec = nearest(state.tlm, tick);
+    // nothing under the pointer (left of the axis, or past the newest sample)
+    if (!rec || x < chart.pad.l || Math.abs(rec.tick_ms - tick) > 500) {
+      if (state.hoverTick != null) {
+        state.hoverTick = null;
+        requestDraw();
+      }
       tooltip.hidden = true;
       return;
     }
+    state.hoverTick = tick;
     const rows = chart.series.map((s) =>
       `<div class="tt-row"><span><i class="tt-key" style="background:var(${s.color})"></i>${s.label}</span><b>${fmt(rec[s.key], 2)}</b></div>`).join('');
-    tooltip.innerHTML = `<div class="tt-time">t = ${secs(rec.tick_ms)} s · ${rec.state}</div>${rows}` +
+    tooltip.innerHTML = '<div class="tt-time">t = ' + secs(rec.tick_ms) + ' s, ' + rec.state + '</div>' + rows +
       (rec.attack !== 'NONE' || rec.anomaly !== 'NONE'
-        ? `<div class="tt-attack">attack ${rec.attack} · flags ${rec.anomaly}</div>` : '');
+        ? '<div class="tt-attack">attack ' + rec.attack + ', flags ' + rec.anomaly.replaceAll('|', ' ') + '</div>' : '');
     tooltip.hidden = false;
     const host = chart.canvas.closest('.charts').getBoundingClientRect();
     const left = ev.clientX - host.left + 14;
@@ -460,6 +630,28 @@ document.querySelectorAll('[data-cmd-form]').forEach((f) => f.addEventListener('
 $('tg-ids').addEventListener('change', (ev) => send(`ids ${ev.target.checked ? 'on' : 'off'}`));
 $('tg-occl').addEventListener('change', (ev) => send(`fault occlusion ${ev.target.checked ? 'on' : 'off'}`));
 
+// keep the toggles honest when the same setting is changed from a terminal
+function syncIdsToggle(e) {
+  if (e.type !== 'ACK') return;
+  const m = /\bids=(on|off)\b/.exec(e.message);
+  if (m) $('tg-ids').checked = m[1] === 'on';
+}
+
+// download menu: close on choice, outside click or Escape
+const exportMenu = $('export-menu');
+exportMenu.addEventListener('click', (ev) => {
+  if (ev.target.closest('.menu-item')) exportMenu.open = false;
+});
+document.addEventListener('click', (ev) => {
+  if (exportMenu.open && !exportMenu.contains(ev.target)) exportMenu.open = false;
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && exportMenu.open) {
+    exportMenu.open = false;
+    exportMenu.querySelector('summary').focus();
+  }
+});
+
 $('restart').addEventListener('click', async () => {
   $('restart').disabled = true;
   try {
@@ -476,18 +668,27 @@ $('restart').addEventListener('click', async () => {
 function resetSession(info) {
   state.tlm = [];
   state.events = [];
+  state.runs = [];
   state.latest = null;
+  runsDirty = true;
   logBody.replaceChildren();
   $('tg-ids').checked = false;
   $('tg-occl').checked = false;
-  $('session-id').textContent = info ? `· session ${info.id} · seed ${info.seed}` : '';
+  $('session-id').textContent = info ? ', session ' + info.id + ', seed ' + info.seed : '';
+  delete document.body.dataset.pump;
+  document.title = TITLE;
+  renderRuns();
   requestDraw();
 }
 
 function pushTlm(t) {
+  const prev = state.latest;
   state.tlm.push(t);
   if (state.tlm.length > MAX_TLM) state.tlm.splice(0, state.tlm.length - MAX_TLM);
   state.latest = t;
+  trackRuns(t, prev);
+  // follow the fault column on change only, so a click is not undone by a frame in flight
+  if (!prev || prev.fault !== t.fault) $('tg-occl').checked = t.fault === 'OCCLUSION';
 }
 
 function pushEvent(e) {
@@ -495,6 +696,7 @@ function pushEvent(e) {
   if (state.events.length > MAX_EVENTS) state.events.splice(0, state.events.length - MAX_EVENTS);
   appendLog(e);
   termEvent(e);
+  syncIdsToggle(e);
 }
 
 function setConn(text, tone) {
@@ -510,6 +712,7 @@ function scheduleStatus() {
   requestAnimationFrame(() => {
     renderPending = false;
     renderStatus(state.latest);
+    renderRuns();
   });
 }
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAPS IV Pump Testbench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='4' width='24' height='24' rx='6' fill='none' stroke='%232a78d6' stroke-width='3'/%3E%3Crect x='7' y='16' width='18' height='9' rx='2' fill='%232a78d6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -13,73 +14,114 @@
     <span class="brand-mark" aria-hidden="true"></span>
     <div>
       <h1>IV Pump Testbench</h1>
-      <p class="sub">ESE 534 · virtual firmware <span id="session-id">—</span></p>
+      <p class="sub">ESE 534 virtual firmware<span id="session-id"></span></p>
     </div>
   </div>
   <div class="topbar-actions">
     <span id="conn" class="pill pill-muted"><span class="dot"></span><span>connecting</span></span>
-    <div class="btn-group" role="group" aria-label="Export CSV">
-      <a class="btn" href="/api/export/telemetry.csv" download title="Pump-generated data only">Telemetry CSV</a>
-      <a class="btn" href="/api/export/labels.csv" download title="Ground truth: attack, fault, true plant state, rule-IDS flags">Labels CSV</a>
-      <a class="btn" href="/api/export/events.csv" download>Events CSV</a>
-      <a class="btn" href="/api/export/all.csv" download>All logs CSV</a>
-    </div>
-    <button id="restart" class="btn btn-ghost" title="Kill the simulator and start a new recording session">Restart sim</button>
+    <details class="menu" id="export-menu">
+      <summary class="btn">Download CSV<span class="caret" aria-hidden="true"></span></summary>
+      <div class="menu-pop">
+        <a class="menu-item" href="/api/export/telemetry.csv" download><b>Telemetry</b><span>Pump-generated data only. Use this as model input.</span></a>
+        <a class="menu-item" href="/api/export/labels.csv" download><b>Labels</b><span>Ground truth: attack, fault, true plant state and monitor flags.</span></a>
+        <a class="menu-item" href="/api/export/events.csv" download><b>Events</b><span>Firmware log lines, commands, ACK and ERR replies.</span></a>
+        <a class="menu-item" href="/api/export/all.csv" download><b>All logs</b><span>Every record merged, ground truth included. For debugging, not training.</span></a>
+      </div>
+    </details>
+    <button id="restart" class="btn btn-ghost" title="Stop the simulator and start a new recording session">Restart sim</button>
   </div>
 </header>
 
 <main class="layout">
 
   <section class="status-strip" aria-label="Pump status">
-    <div class="status-item"><span class="label">State</span><span id="st-state" class="badge">—</span></div>
-    <div class="status-item"><span class="label">Alarm</span><span id="st-alarm" class="badge">—</span></div>
-    <div class="status-item"><span class="label">Attack (ground truth)</span><span id="st-attack" class="badge">—</span></div>
-    <div class="status-item"><span class="label">Monitor flags</span><span id="st-anomaly" class="badge">—</span></div>
-    <div class="status-item"><span class="label">Sim time</span><span id="st-time" class="mono">—</span></div>
+    <div class="status-group">
+      <div class="status-item"><span class="label">Pump state</span><span id="st-state" class="badge">—</span></div>
+      <div class="status-item"><span class="label">Alarm</span><span id="st-alarm" class="badge">—</span></div>
+    </div>
+    <div class="status-group">
+      <div class="status-item"><span class="label">Attacker (ground truth)</span><span id="st-attack" class="badge">—</span></div>
+      <div class="status-item"><span class="label">Monitor flags</span><span id="st-anomaly" class="badge">—</span></div>
+      <div class="status-item"><span class="label">Detection</span><span id="st-verdict" class="badge">—</span></div>
+    </div>
+    <div class="status-item status-time"><span class="label">Sim time</span><span id="st-time" class="mono">—</span></div>
   </section>
 
   <section class="tiles" aria-label="Live readings">
-    <div class="tile"><span class="label">Target rate</span><span class="value"><b id="t-target">—</b><small>ml/h</small></span></div>
-    <div class="tile"><span class="label">Flow · measured</span><span class="value"><b id="t-flow">—</b><small>ml/h</small></span></div>
-    <div class="tile"><span class="label">Flow · true</span><span class="value"><b id="t-flow-true">—</b><small>ml/h</small></span></div>
-    <div class="tile"><span class="label">Pressure</span><span class="value"><b id="t-press">—</b><small>kPa</small></span></div>
-    <div class="tile"><span class="label">Volume · est / true</span><span class="value"><b id="t-vol">—</b><small>ml</small></span></div>
-    <div class="tile"><span class="label">Motor duty</span><span class="value"><b id="t-duty">—</b><small>%</small></span></div>
+    <div class="tile">
+      <span class="label">Target rate</span>
+      <span class="value"><b id="t-target">—</b><small>ml/h</small></span>
+      <span class="tile-sub" id="t-vtbi">VTBI —</span>
+    </div>
+    <div class="tile">
+      <span class="label">Flow, as the firmware sees it</span>
+      <span class="value"><b id="t-flow">—</b><small>ml/h</small></span>
+      <span class="tile-sub">true <span id="t-flow-true">—</span><span class="delta" id="t-flow-delta"></span></span>
+    </div>
+    <div class="tile">
+      <span class="label">Line pressure</span>
+      <span class="value"><b id="t-press">—</b><small>kPa</small></span>
+      <span class="tile-sub">true <span id="t-press-true">—</span><span class="delta" id="t-press-delta"></span></span>
+      <span class="meter" role="meter" aria-label="Pressure against the occlusion limit" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0">
+        <i id="m-press"></i><span class="meter-limit" id="m-press-limit" title="Occlusion limit"></span>
+      </span>
+    </div>
+    <div class="tile">
+      <span class="label">Volume delivered</span>
+      <span class="value"><b id="t-vol">—</b><small>ml</small></span>
+      <span class="tile-sub">true <span id="t-vol-true">—</span><span class="delta" id="t-vol-delta"></span></span>
+    </div>
+    <div class="tile">
+      <span class="label">Motor duty</span>
+      <span class="value"><b id="t-duty">—</b><small>%</small></span>
+      <span class="meter" role="meter" aria-label="Motor duty" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="m-duty"></i></span>
+    </div>
   </section>
 
-  <section class="panel controls" aria-label="Pump controls">
-    <h2>Pump console</h2>
-    <div class="btn-row">
-      <button class="btn btn-primary" data-cmd="start">Start</button>
-      <button class="btn" data-cmd="pause">Pause</button>
-      <button class="btn" data-cmd="stop">Stop</button>
-      <button class="btn" data-cmd="clear">Clear alarm</button>
-    </div>
-    <form class="field" data-cmd-form="rate">
-      <label for="in-rate">Rate <small>0.1–999 ml/h</small></label>
-      <div class="input-row"><input id="in-rate" type="number" step="0.1" value="100" required><button class="btn">Set</button></div>
-    </form>
-    <form class="field" data-cmd-form="vtbi">
-      <label for="in-vtbi">VTBI <small>ml · 0 = no limit</small></label>
-      <div class="input-row"><input id="in-vtbi" type="number" step="0.1" min="0" value="0" required><button class="btn">Set</button></div>
-    </form>
-    <div class="toggles">
-      <label class="switch"><input type="checkbox" id="tg-ids"><span>IDS enforce <small>anomalies raise alarm</small></span></label>
-      <label class="switch"><input type="checkbox" id="tg-occl"><span>Occlusion fault <small>physical, not an attack</small></span></label>
-    </div>
-  </section>
+  <div class="side">
+    <section class="panel controls" aria-label="Pump controls">
+      <h2>Pump console</h2>
+      <div class="btn-row">
+        <button class="btn" data-cmd="start">Start</button>
+        <button class="btn" data-cmd="pause">Pause</button>
+        <button class="btn" data-cmd="stop">Stop</button>
+        <button class="btn" data-cmd="clear">Clear alarm</button>
+      </div>
+      <form class="field" data-cmd-form="rate">
+        <label for="in-rate">Rate <small>0.1–999 ml/h</small></label>
+        <div class="input-row"><input id="in-rate" type="number" step="0.1" value="100" required><button class="btn">Set</button></div>
+      </form>
+      <form class="field" data-cmd-form="vtbi">
+        <label for="in-vtbi">VTBI <small>ml, 0 for no limit</small></label>
+        <div class="input-row"><input id="in-vtbi" type="number" step="0.1" min="0" value="0" required><button class="btn">Set</button></div>
+      </form>
+      <div class="toggles">
+        <label class="switch"><input type="checkbox" id="tg-ids"><span>IDS enforce <small>anomalies raise an alarm and stop the pump</small></span></label>
+        <label class="switch"><input type="checkbox" id="tg-occl"><span>Occlusion fault <small>physical fault, not an attack</small></span></label>
+      </div>
+    </section>
+
+    <section class="panel runs-panel" aria-label="Attack runs">
+      <div class="panel-head">
+        <h2>Attack runs</h2>
+        <span class="hint" id="runs-score"></span>
+      </div>
+      <ol class="runs" id="runs"></ol>
+      <p class="runs-empty" id="runs-empty">No attacks yet. Launch one from the attack terminal to see whether the monitor catches it.</p>
+    </section>
+  </div>
 
   <section class="panel charts" aria-label="Charts">
     <div class="chart-head">
-      <h2>Flow <small>ml/h · last 60 s</small></h2>
+      <h2>Flow <small>ml/h, last 60 s</small></h2>
       <ul class="legend" id="legend-flow"></ul>
     </div>
-    <div class="chart-wrap"><canvas id="chart-flow" role="img" aria-label="Flow over time: target, measured and true"></canvas></div>
+    <div class="chart-wrap"><canvas id="chart-flow" role="img" aria-label="Flow over time: target, measured and true, with attack periods and monitor flags"></canvas></div>
     <div class="chart-head">
-      <h2>Line pressure <small>kPa · last 60 s</small></h2>
+      <h2>Line pressure <small>kPa, last 60 s</small></h2>
       <ul class="legend" id="legend-press"></ul>
     </div>
-    <div class="chart-wrap"><canvas id="chart-press" role="img" aria-label="Pressure over time: measured and true, with occlusion limit"></canvas></div>
+    <div class="chart-wrap"><canvas id="chart-press" role="img" aria-label="Pressure over time: measured and true, with the occlusion limit"></canvas></div>
     <div id="tooltip" class="tooltip" hidden></div>
   </section>
 
@@ -92,7 +134,7 @@
           <option value="INFO" selected>Info and up</option>
           <option value="WARN">Warnings and up</option>
         </select>
-        <label class="check"><input type="checkbox" id="log-follow" checked> follow</label>
+        <label class="check"><input type="checkbox" id="log-follow" checked> Follow</label>
       </div>
     </div>
     <div class="table-wrap" id="log-wrap">
@@ -106,7 +148,7 @@
   <section class="panel term" aria-label="Attack terminal">
     <div class="panel-head">
       <h2>Attack terminal</h2>
-      <span class="hint">also: <code>node gui/inject.js</code></span>
+      <span class="hint">also <code>node gui/inject.js</code></span>
     </div>
     <div class="quick" id="quick">
       <button class="chip" data-line="attack spike">spike</button>
@@ -121,7 +163,7 @@
     <div class="term-out" id="term-out" aria-live="polite"></div>
     <form class="term-in" id="term-form" autocomplete="off">
       <span class="prompt">inject&gt;</span>
-      <input id="term-input" spellcheck="false" aria-label="Command" placeholder="attack spike 80 10   ·   help">
+      <input id="term-input" spellcheck="false" aria-label="Command" placeholder="attack spike 80 10   or   help">
     </form>
   </section>
 
