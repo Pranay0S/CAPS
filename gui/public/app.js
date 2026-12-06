@@ -25,7 +25,7 @@ const state = {
 
 const fmt = (v, d = 1) => (v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(d));
 const secs = (ms) => (ms == null ? '' : (ms / 1000).toFixed(1));
-const signed = (v, d = 1) => (v == null || Number.isNaN(v) ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`);
+const signed = (v, d = 1) => (v == null || Number.isNaN(v) ? '' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d));
 
 function setBadge(el, text, tone) {
   el.textContent = text;
@@ -38,14 +38,14 @@ function setDelta(el, delta, decimals, threshold) {
     el.textContent = '';
     return;
   }
-  el.textContent = `Δ ${signed(delta, decimals)}`;
+  el.textContent = 'Δ ' + signed(delta, decimals);
   if (threshold != null && Math.abs(delta) > threshold) el.dataset.tone = 'warning';
   else delete el.dataset.tone;
 }
 
 function setMeter(fill, value, max, tone) {
   const pct = Math.max(0, Math.min(1, (value ?? 0) / max)) * 100;
-  fill.style.width = `${pct}%`;
+  fill.style.width = pct + '%';
   const meter = fill.parentElement;
   meter.setAttribute('aria-valuenow', fmt(value, 1));
   if (tone) meter.dataset.tone = tone;
@@ -64,11 +64,11 @@ function renderStatus(t) {
   $('st-time').textContent = `${secs(t.tick_ms)} s`;
 
   if (document.body.dataset.pump !== t.state) document.body.dataset.pump = t.state;
-  const title = t.state === 'ALARM' ? `ALARM ${t.alarm} | ${TITLE}` : TITLE;
+  const title = t.state === 'ALARM' ? 'ALARM ' + t.alarm + ' | ' + TITLE : TITLE;
   if (document.title !== title) document.title = title;
 
   $('t-target').textContent = fmt(t.target_rate, 1);
-  $('t-vtbi').textContent = t.vtbi > 0 ? `VTBI ${fmt(t.vtbi, 1)} ml` : 'VTBI no limit';
+  $('t-vtbi').textContent = t.vtbi > 0 ? 'VTBI ' + fmt(t.vtbi, 1) + ' ml' : 'VTBI no limit';
 
   $('t-flow').textContent = fmt(t.flow_meas, 1);
   $('t-flow-true').textContent = fmt(t.flow_true, 1);
@@ -89,8 +89,8 @@ function renderStatus(t) {
   setMeter($('m-duty'), t.duty * 100, 100);
 }
 
-$('m-press-limit').style.left = `${(OCCLUSION_KPA / PRESS_METER_MAX) * 100}%`;
-$('m-press-limit').title = `Occlusion limit ${OCCLUSION_KPA} kPa`;
+$('m-press-limit').style.left = (OCCLUSION_KPA / PRESS_METER_MAX) * 100 + '%';
+$('m-press-limit').title = 'Occlusion limit ' + OCCLUSION_KPA + ' kPa';
 $('m-press').parentElement.setAttribute('aria-valuemax', String(PRESS_METER_MAX));
 
 // ---- attack runs & detection -------------------------------------------------------
@@ -125,7 +125,7 @@ function trackRuns(t, prev) {
       runsDirty = true;
     } else if (t.alarm !== 'NONE' && t.alarm !== run.alarmBefore) {
       run.detectedAt = t.tick_ms;
-      run.by = `${t.alarm} alarm`;
+      run.by = t.alarm + ' alarm';
       runsDirty = true;
     }
   }
@@ -141,9 +141,9 @@ function renderVerdict(t) {
   const run = liveRun();
   if (run && run.detectedAt != null) {
     const lag = run.detectedAt - run.start;
-    setBadge(el, lag === 0 ? 'Detected on first frame' : `Detected after ${secs(lag)} s`, 'good');
+    setBadge(el, lag === 0 ? 'Detected on first frame' : 'Detected after ' + secs(lag) + ' s', 'good');
   } else if (run) {
-    setBadge(el, `Undetected for ${secs(t.tick_ms - run.start)} s`, 'serious');
+    setBadge(el, 'Undetected for ' + secs(t.tick_ms - run.start) + ' s', 'serious');
   } else if (t.anomaly !== 'NONE') {
     setBadge(el, 'Flags with no attack', 'warning');
   } else {
@@ -154,7 +154,7 @@ function renderVerdict(t) {
 function runOutcome(run) {
   if (run.detectedAt != null) {
     const lag = run.detectedAt - run.start;
-    return ['detected', lag === 0 ? 'Detected on the first attacked frame' : `Detected after ${secs(lag)} s`];
+    return ['detected', lag === 0 ? 'Detected on the first attacked frame' : 'Detected after ' + secs(lag) + ' s'];
   }
   if (run.end == null) return ['pending', 'Not detected yet'];
   return ['missed', 'Missed'];
@@ -175,7 +175,7 @@ function renderRuns() {
     name.textContent = run.attack;
     const time = document.createElement('span');
     time.className = 'run-time';
-    time.textContent = run.end == null ? `from ${secs(run.start)} s` : `${secs(run.start)}–${secs(run.end)} s`;
+    time.textContent = run.end == null ? 'from ' + secs(run.start) + ' s' : secs(run.start) + '–' + secs(run.end) + ' s';
     const out = document.createElement('span');
     out.className = 'run-outcome';
     out.textContent = text;
@@ -183,7 +183,7 @@ function renderRuns() {
     if (run.by) {
       const by = document.createElement('span');
       by.className = 'run-by';
-      by.textContent = `by ${run.by}`;
+      by.textContent = 'by ' + run.by;
       by.title = by.textContent;
       li.append(by);
     }
@@ -193,7 +193,7 @@ function renderRuns() {
   $('runs-empty').hidden = items.length > 0;
   const done = state.runs.filter((r) => r.end != null || r.detectedAt != null);
   const caught = done.filter((r) => r.detectedAt != null).length;
-  $('runs-score').textContent = done.length ? `${caught} of ${done.length} detected` : '';
+  $('runs-score').textContent = done.length ? caught + ' of ' + done.length + ' detected' : '';
 }
 
 // ---- charts --------------------------------------------------------------------------
@@ -460,9 +460,9 @@ for (const chart of charts) {
     state.hoverTick = tick;
     const rows = chart.series.map((s) =>
       `<div class="tt-row"><span><i class="tt-key" style="background:var(${s.color})"></i>${s.label}</span><b>${fmt(rec[s.key], 2)}</b></div>`).join('');
-    tooltip.innerHTML = `<div class="tt-time">t = ${secs(rec.tick_ms)} s, ${rec.state}</div>${rows}` +
+    tooltip.innerHTML = '<div class="tt-time">t = ' + secs(rec.tick_ms) + ' s, ' + rec.state + '</div>' + rows +
       (rec.attack !== 'NONE' || rec.anomaly !== 'NONE'
-        ? `<div class="tt-attack">attack ${rec.attack}, flags ${rec.anomaly.replaceAll('|', ' ')}</div>` : '');
+        ? '<div class="tt-attack">attack ' + rec.attack + ', flags ' + rec.anomaly.replaceAll('|', ' ') + '</div>' : '');
     tooltip.hidden = false;
     const host = chart.canvas.closest('.charts').getBoundingClientRect();
     const left = ev.clientX - host.left + 14;
@@ -674,7 +674,7 @@ function resetSession(info) {
   logBody.replaceChildren();
   $('tg-ids').checked = false;
   $('tg-occl').checked = false;
-  $('session-id').textContent = info ? `, session ${info.id}, seed ${info.seed}` : '';
+  $('session-id').textContent = info ? ', session ' + info.id + ', seed ' + info.seed : '';
   delete document.body.dataset.pump;
   document.title = TITLE;
   renderRuns();
