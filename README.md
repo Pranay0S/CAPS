@@ -62,13 +62,14 @@ VS Code users can run the **build**, **test**, **gui** and **inject** tasks from
 
 | Area | What it does |
 |---|---|
-| Status strip | Pump state, alarm, **attack ground truth** (what the attacker is doing) and **monitor flags** (what the firmware detected) |
-| Tiles | Target rate, measured vs **true** flow, pressure, estimated vs true volume, motor duty |
-| Charts | Last 60 s of flow and pressure. Shaded bands mark active attacks; hover for values |
-| Pump console | Start/pause/stop/clear, rate, VTBI, IDS enforce, occlusion fault |
+| Status strip | Pump state, alarm, **attack ground truth** (what the attacker is doing), **monitor flags** (what the firmware detected) and a **detection** verdict for the running attack. The strip turns red, and the tab title changes, while the pump is in `ALARM` |
+| Tiles | Target rate and VTBI; flow, pressure and volume as the firmware sees them, each with the **true** value and the difference (Δ, marked ▲ when it is large); pressure against the 40 kPa occlusion limit; motor duty |
+| Charts | Last 60 s of flow and pressure. Shaded bands mark active attacks and the lane above the plot marks every control period the monitor flagged; hover for values |
+| Pump console | Start/pause/stop/clear, rate, VTBI, IDS enforce, occlusion fault. The button for the next sensible action is highlighted, and the toggles follow changes made from a terminal |
+| Attack runs | Every attack in the session, newest first: detected (after how long, and by which flag or alarm) or missed |
 | Event log | Every firmware/harness log line, command, ACK/ERR, filterable by level |
 | Attack terminal | Type commands (`help`, Tab-complete, ↑/↓ history) or use the quick-attack chips |
-| **Telemetry / Labels / Events / All logs CSV** | Download the current session as CSV (telemetry = pump data only, labels = ground truth) |
+| **Download CSV** | Telemetry, labels, events or all logs for the current session (telemetry = pump data only, labels = ground truth) |
 
 Every session is also written to `logs/` as it runs (`session_<timestamp>_telemetry.csv`, `_labels.csv` and `_events.csv`), so nothing is lost if the browser closes. **Restart sim** starts a new session.
 
