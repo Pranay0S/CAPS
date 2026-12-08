@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include "fw/hal.h"
+#include "fw/ids_rnn.h"
 #include "fw/logger.h"
 #include "fw/monitor.h"
 
@@ -79,6 +80,13 @@ typedef struct {
     bool          ids_enforce;   /* true: monitor anomalies raise ALARM_SENSOR_FAULT */
     monitor_t     mon;
     uint32_t      anomalies;     /* flags from the most recent step */
+
+    /* On-device GRU attack detector (fw/ids_rnn.h). Always runs; when
+     * rnn_enforce is set, an alert while running raises ALARM_SENSOR_FAULT.
+     * Kept separate from ids_enforce so the training-data generator, which
+     * uses "ids on", is not affected by the model it trains. */
+    ids_rnn_t     rnn;
+    bool          rnn_enforce;
 } pump_t;
 
 void         pump_init(pump_t *p, const hal_t *hal, logger_t *log);
@@ -90,6 +98,7 @@ pump_err_t   pump_set_rate(pump_t *p, float rate_mlh);
 pump_err_t   pump_set_vtbi(pump_t *p, float vtbi_ml);
 pump_err_t   pump_clear_alarm(pump_t *p);
 void         pump_set_ids(pump_t *p, bool enforce);
+void         pump_set_rnn(pump_t *p, bool enforce);
 
 /* One control-loop iteration. Call at a fixed period. */
 void         pump_step(pump_t *p);

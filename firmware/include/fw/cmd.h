@@ -2,7 +2,8 @@
  * cmd.h - text command interpreter (the pump's service/UART console).
  *
  *   start | pause | stop | clear | status
- *   rate <ml/h> | vtbi <ml> | ids on|off | loglevel debug|info|warn|error
+ *   rate <ml/h> | vtbi <ml> | ids on|off | rnn on|off
+ *   loglevel debug|info|warn|error
  */
 #ifndef FW_CMD_H
 #define FW_CMD_H

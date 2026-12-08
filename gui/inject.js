@@ -44,7 +44,7 @@ ${bold('Faults')}
   fault occlusion on|off                 physical downstream occlusion
 ${bold('Pump console')}
   start | pause | stop | clear | status | rate <ml/h> | vtbi <ml>
-  ids on|off | loglevel debug|info|warn|error
+  ids on|off | rnn on|off | loglevel debug|info|warn|error
 ${bold('Local')}
   .status   last telemetry sample     .watch   toggle live telemetry line
   .help     this text                 .quit    exit (also Ctrl+D)

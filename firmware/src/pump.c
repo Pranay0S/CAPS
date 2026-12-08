@@ -69,6 +69,7 @@ void pump_init(pump_t *p, const hal_t *hal, logger_t *log)
     p->log = log;
     store_rate(p, 100.0f);
     monitor_init(&p->mon);
+    ids_rnn_init(&p->rnn);
     hal->set_motor_duty(hal->ctx, 0.0f);
     hal->set_alarm_output(hal->ctx, false);
 }
@@ -158,6 +159,42 @@ void pump_set_ids(pump_t *p, bool enforce)
     logger_event(p->log, now_ms(p), LOG_INFO, MOD, "IDS %s", enforce ? "enforcing (alarms)" : "monitor-only");
 }
 
+void pump_set_rnn(pump_t *p, bool enforce)
+{
+    p->rnn_enforce = enforce;
+    logger_event(p->log, now_ms(p), LOG_INFO, MOD, "IDS-RNN %s", enforce ? "enforcing (alarms)" : "monitor-only");
+}
+
+/* Run the GRU detector on what the pump saw this period. Must be called after
+ * the control update, because the model was trained on the logged duty (the
+ * value after this period's update). Returns true on a new alert. */
+static bool rnn_step(pump_t *p, uint32_t now)
+{
+    const ids_input_t in = {
+        .running     = p->state == PUMP_RUNNING,
+        .alarm       = p->alarm != ALARM_NONE,
+        .mem_alarm   = p->alarm == ALARM_MEM_CORRUPT,
+        .target_rate = p->target_rate,
+        .flow        = p->flow_meas,
+        .flow_seq    = p->flow_seq,
+        .flow_ok     = p->flow_ok,
+        .pressure    = p->pressure_meas,
+        .press_seq   = p->press_seq,
+        .press_ok    = p->press_ok,
+        .duty        = p->duty,
+    };
+    bool was = p->rnn.alert;
+    ids_rnn_step(&p->rnn, &in);
+    if (p->rnn.alert && !was) {
+        logger_event(p->log, now, LOG_WARN, "IDS", "RNN alert %s (p=%.2f)",
+                     ids_class_name(p->rnn.attack_cls), (double)p->rnn.attack_prob);
+        return true;
+    }
+    if (!p->rnn.alert && was)
+        logger_event(p->log, now, LOG_INFO, "IDS", "RNN alert cleared");
+    return p->rnn.alert;
+}
+
 void pump_step(pump_t *p)
 {
     const hal_t *h = p->hal;
@@ -220,6 +257,9 @@ void pump_step(pump_t *p)
     } else {
         p->duty = 0.0f;
     }
+
+    if (rnn_step(p, now) && p->rnn_enforce && p->state == PUMP_RUNNING)
+        raise_alarm(p, ALARM_SENSOR_FAULT, now);
 
     h->set_motor_duty(h->ctx, p->duty);
 }

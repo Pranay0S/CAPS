@@ -525,6 +525,7 @@ const COMPLETIONS = [
   'attack spike', 'attack drift', 'attack replay', 'attack freeze', 'attack dropout', 'attack noise',
   'attack tamper', 'attack clear', 'fault occlusion on', 'fault occlusion off',
   'start', 'pause', 'stop', 'clear', 'status', 'rate', 'vtbi', 'ids on', 'ids off',
+  'rnn on', 'rnn off',
   'loglevel debug', 'loglevel info', 'loglevel warn', 'help', 'cls',
 ];
 
@@ -540,6 +541,7 @@ const HELP = [
   ['fault occlusion on|off', 'physical occlusion (not an attack)'],
   ['start pause stop clear status', 'pump console'],
   ['rate <ml/h>  vtbi <ml>  ids on|off', ''],
+  ['rnn on|off', 'GRU detector: on = alarm, off = log only'],
   ['loglevel debug|info|warn|error', ''],
   ['cls', 'clear this terminal'],
 ];

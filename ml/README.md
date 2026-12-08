@@ -84,4 +84,4 @@ ids_rnn_step(&ids, &in);
 if (ids.alert) { /* ids.attack_cls says which attack: fail safe / distrust sensor */ }
 ```
 
-The detector is built and tested but **not yet wired into `pump_step()`**. Deciding what "take control" means is a design choice: stop with `ALARM_SENSOR_FAULT`, or fall back to open-loop feed-forward control while a sensor is untrusted. Note that `duty` must be the value *after* this period's control update, which is what the telemetry logs.
+The detector is wired into `pump_step()` (`firmware/src/pump.c`, `rnn_step()`), using the input mapping above. It runs every period after the control update, so `duty` is the logged value. It always logs rising and falling alerts (`IDS,RNN alert <CLASS> (p=..)`); with `rnn on` an alert while running raises `ALARM_SENSOR_FAULT` and stops the motor. This is a separate switch from `ids on`, so `gen_dataset.py` (which uses `ids on` in some runs) produces the same telemetry as before and the model never stops the pump inside its own training data. Falling back to open-loop feed-forward control while a sensor is untrusted, instead of stopping, is still an open design option.
