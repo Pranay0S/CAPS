@@ -190,6 +190,45 @@ TEST_F(SimTest, TamperIsCaughtByRedundantSetpoint)
     EXPECT_EQ(Split(LastOf("TLM,"))[14], "TAMPER");
 }
 
+// ---- On-device GRU detector wired into pump_step() ----------------------
+
+TEST_F(SimTest, RnnMonitorOnlyLogsAlertButKeepsInfusing)
+{
+    StartAndSettle();
+    size_t from = lines.size();
+    Cmd("attack freeze");
+    Run(60);
+    bool logged = false;
+    for (size_t i = from; i < lines.size(); ++i)
+        if (lines[i].find("IDS,RNN alert") != std::string::npos)
+            logged = true;
+    EXPECT_TRUE(logged);
+    EXPECT_TRUE(s.pump.rnn.alert);
+    EXPECT_EQ(s.pump.state, PUMP_RUNNING) << "rnn off: alerts are logged only";
+}
+
+TEST_F(SimTest, RnnEnforcedStopsPumpOnAttackWithoutRuleMonitor)
+{
+    Cmd("rnn on");   // rule-based monitor stays monitor-only (ids off)
+    StartAndSettle();
+    Cmd("attack freeze");
+    Run(60);
+    EXPECT_EQ(s.pump.state, PUMP_ALARM);
+    EXPECT_EQ(s.pump.alarm, ALARM_SENSOR_FAULT);
+    EXPECT_EQ(s.pump.duty, 0.0f);
+}
+
+TEST_F(SimTest, RnnEnforcedDoesNotFalseAlarmOnCleanRuns)
+{
+    Cmd("rnn on");
+    for (const char *rate : { "5", "100", "600" }) {
+        Cmd("stop");
+        StartAndSettle(rate);
+        Run(600);   // 60 s per rate
+        EXPECT_EQ(s.pump.state, PUMP_RUNNING) << "rate " << rate;
+    }
+}
+
 TEST_F(SimTest, AttackStartAndEndAreLoggedAsGroundTruth)
 {
     StartAndSettle();

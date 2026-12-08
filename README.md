@@ -96,6 +96,7 @@ node gui/inject.js attack spike 80 10  # one-shot
 | `start` `pause` `stop` `clear` `status` | pump console |
 | `rate <ml/h>` `vtbi <ml>` | programming (0.1–999 ml/h; VTBI 0 = unlimited) |
 | `ids on\|off` | **off** (default): anomalies are logged only. **on**: anomalies raise `SENSOR_FAULT` and stop the pump |
+| `rnn on\|off` | the on-device GRU attack detector (see below). **off** (default): alerts are logged as `IDS` warnings only. **on**: an alert while running raises `SENSOR_FAULT` and stops the pump. Independent of `ids` |
 | `loglevel debug\|info\|warn\|error` | firmware log verbosity |
 
 Omitting `samples` means the attack runs until `attack clear`.
@@ -129,7 +130,7 @@ tick_ms,attack,fault,anomaly,flow_true,pressure_true,volume_true
 
 ## Attack-detection RNN (`ml/`)
 
-A tiny int8 GRU learns to flag each attack type from the telemetry CSV alone, and runs in the firmware (`fw/ids_rnn.h`). On a Cortex-M4F it takes 5.3 kB of flash in total (3.5 kB of int8 parameters, 1.8 kB of code, no C-library code) and 168 B of RAM; see [firmware/mcu/README.md](firmware/mcu/README.md) for the STM32 measurements. Pipeline: generate labelled runs with the simulator, train in numpy, export to C, and check C/Python parity in the unit tests. See [ml/README.md](ml/README.md).
+A tiny int8 GRU learns to flag each attack type from the telemetry CSV alone, and runs in the firmware (`fw/ids_rnn.h`), once per control period inside `pump_step()`. Use `rnn on` to let it stop the pump. On a Cortex-M4F it takes 5.3 kB of flash in total (3.5 kB of int8 parameters, 1.8 kB of code, no C-library code) and 168 B of RAM; see [firmware/mcu/README.md](firmware/mcu/README.md) for the STM32 measurements. Pipeline: generate labelled runs with the simulator, train in numpy, export to C, and check C/Python parity in the unit tests. See [ml/README.md](ml/README.md).
 
 ## Headless / scripted runs
 
@@ -152,9 +153,9 @@ cd gui && node --test                                  # protocol / CSV tests
 | `LoggerTest` | CSV record format, comma sanitising, level filter, ring overflow reporting |
 | `MonitorTest` | sequence/replay check, rate-of-change, stuck sensor, model mismatch, settle window |
 | `PumpTest` (GMock HAL) | state machine, feed-forward + PI control, occlusion / timeout / VTBI / IDS / RAM-tamper alarms |
-| `CmdTest` | console parser, argument validation |
+| `CmdTest` | console parser, argument validation, `ids`/`rnn` toggles |
 | `AttackTest` | each attack's effect on sensor frames |
-| `SimTest` | closed loop with no mocks: convergence, each attack detected, determinism by seed |
+| `SimTest` | closed loop with no mocks: convergence, each attack detected, determinism by seed, RNN detector log-only vs enforcing, no RNN false alarms on clean runs |
 | `IdsRnnTest` | C feature extraction and int8 GRU match the Python model on golden vectors; seq/dropout/freeze features |
 
 ## Repository layout

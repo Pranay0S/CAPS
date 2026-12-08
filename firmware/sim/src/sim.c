@@ -230,7 +230,7 @@ void sim_command(sim_t *s, const char *line)
         respond(s, true, "quit", "bye");
     } else if (strcmp(verb, "help") == 0) {
         respond(s, true, "help",
-                "start pause stop clear status / rate N / vtbi N / ids on|off / loglevel L / "
+                "start pause stop clear status / rate N / vtbi N / ids on|off / rnn on|off / loglevel L / "
                 "attack TYPE [mag] [n] / attack clear / fault occlusion on|off / quit");
     } else {
         cmd_result_t r;

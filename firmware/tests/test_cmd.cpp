@@ -79,6 +79,17 @@ TEST_F(CmdTest, IdsToggle)
     EXPECT_FALSE(p.ids_enforce);
 }
 
+TEST_F(CmdTest, RnnToggle)
+{
+    EXPECT_FALSE(p.rnn_enforce) << "detector is monitor-only by default";
+    EXPECT_EQ(Run("rnn on"), CMD_OK);
+    EXPECT_TRUE(p.rnn_enforce);
+    EXPECT_EQ(Run("rnn off"), CMD_OK);
+    EXPECT_FALSE(p.rnn_enforce);
+    EXPECT_EQ(Run("rnn maybe"), CMD_ERROR);
+    EXPECT_EQ(Run("rnn"), CMD_ERROR);
+}
+
 TEST_F(CmdTest, StatusReportsStateAndRate)
 {
     Run("rate 42");

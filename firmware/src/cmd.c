@@ -35,7 +35,7 @@ static void result(cmd_result_t *out, cmd_status_t st, const char *fmt, ...)
 static bool is_fw_verb(const char *verb)
 {
     static const char *const VERBS[] = {
-        "start", "pause", "stop", "clear", "status", "rate", "vtbi", "ids", "loglevel"
+        "start", "pause", "stop", "clear", "status", "rate", "vtbi", "ids", "rnn", "loglevel"
     };
     for (size_t i = 0; i < sizeof VERBS / sizeof VERBS[0]; ++i)
         if (strcmp(verb, VERBS[i]) == 0)
@@ -87,7 +87,8 @@ cmd_status_t cmd_execute(pump_t *p, const char *line, cmd_result_t *out)
         return out->status;
     }
     bool takes_arg = strcmp(verb, "rate") == 0 || strcmp(verb, "vtbi") == 0 ||
-                     strcmp(verb, "ids") == 0 || strcmp(verb, "loglevel") == 0;
+                     strcmp(verb, "ids") == 0 || strcmp(verb, "rnn") == 0 ||
+                     strcmp(verb, "loglevel") == 0;
     if (extra || (arg && !takes_arg)) {
         result(out, CMD_ERROR, "too many arguments");
         return out->status;
@@ -125,6 +126,19 @@ cmd_status_t cmd_execute(pump_t *p, const char *line, cmd_result_t *out)
         return out->status;
     }
 
+    if (strcmp(verb, "rnn") == 0) {
+        if (arg && strcasecmp(arg, "on") == 0)
+            pump_set_rnn(p, true);
+        else if (arg && strcasecmp(arg, "off") == 0)
+            pump_set_rnn(p, false);
+        else {
+            result(out, CMD_ERROR, "usage: rnn on|off");
+            return out->status;
+        }
+        result(out, CMD_OK, "rnn=%s", p->rnn_enforce ? "on" : "off");
+        return out->status;
+    }
+
     if (strcmp(verb, "loglevel") == 0) {
         log_level_t lvl;
         if (!arg || !logger_parse_level(arg, &lvl)) {
@@ -137,9 +151,10 @@ cmd_status_t cmd_execute(pump_t *p, const char *line, cmd_result_t *out)
     }
 
     if (strcmp(verb, "status") == 0) {
-        result(out, CMD_OK, "state=%s alarm=%s rate=%.2f vtbi=%.2f vol=%.3f duty=%.3f ids=%s",
+        result(out, CMD_OK, "state=%s alarm=%s rate=%.2f vtbi=%.2f vol=%.3f duty=%.3f ids=%s rnn=%s",
                pump_state_name(p->state), pump_alarm_name(p->alarm), (double)p->target_rate,
-               (double)p->vtbi, (double)p->volume_est, (double)p->duty, p->ids_enforce ? "on" : "off");
+               (double)p->vtbi, (double)p->volume_est, (double)p->duty, p->ids_enforce ? "on" : "off",
+               p->rnn_enforce ? "on" : "off");
         return out->status;
     }
 
