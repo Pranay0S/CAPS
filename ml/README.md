@@ -23,7 +23,7 @@ python ml/export_c.py                     # -> firmware/include/fw/ids_model.h, 
 cmake --build firmware/build && ctest --test-dir firmware/build   # IdsRnnTest checks C == Python
 ```
 
-The only requirement is Python 3.10+ with numpy. For how the network works and how memory and accuracy were measured, see [docs/ids_rnn_guide.md](../docs/ids_rnn_guide.md).
+The dataset used for the reported results is included as `ml/ivpump_dataset.zip`; see [DATASET.md](DATASET.md) for how to unpack or regenerate it, and what each column means. The only requirement is Python 3.10+ with numpy. For how the network works and how memory and accuracy were measured, see [docs/ids_rnn_guide.md](../docs/ids_rnn_guide.md).
 
 | File | Role |
 |---|---|

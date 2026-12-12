@@ -159,7 +159,7 @@ Each tick runs `plant_step → plant_sample → attack_apply → pump_step → e
 | Prefix | Fields |
 |---|---|
 | `#TLM` | column names (sent once with `--header`) |
-| `TLM` | `tick_ms,state,alarm,target_rate,flow_meas,flow_true,pressure_meas,pressure_true,volume_est,volume_true,vtbi,duty,anomaly,attack` |
+| `TLM` | `tick_ms,state,alarm,target_rate,flow_meas,flow_true,pressure_meas,pressure_true,volume_est,volume_true,vtbi,duty,anomaly,attack,flow_seq,flow_ok,pressure_seq,pressure_ok,fault`. It mixes pump data with harness ground truth; the GUI and `ml/gen_dataset.py` split it into a telemetry CSV and a labels CSV. |
 | `LOG` | `tick_ms,level,module,message` (module `SIM` = ground-truth harness events) |
 | `ACK` / `ERR` | `tick_ms,verb,message` |
 

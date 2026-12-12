@@ -132,6 +132,10 @@ tick_ms,attack,fault,anomaly,flow_true,pressure_true,volume_true
 
 A tiny int8 GRU learns to flag each attack type from the telemetry CSV alone, and runs in the firmware (`fw/ids_rnn.h`), once per control period inside `pump_step()`. Use `rnn on` to let it stop the pump. On a Cortex-M4F it takes 5.3 kB of flash in total (3.5 kB of int8 parameters, 1.8 kB of code, no C-library code) and 168 B of RAM; see [firmware/mcu/README.md](firmware/mcu/README.md) for the STM32 measurements. Pipeline: generate labelled runs with the simulator, train in numpy, export to C, and check C/Python parity in the unit tests. See [ml/README.md](ml/README.md).
 
+### Training data
+
+**Download:** [ml/ivpump_dataset.zip](https://github.com/Pranay0S/CAPS/raw/master/ml/ivpump_dataset.zip) (25 MB, 330 runs, 990,000 samples; the exact data behind the reported results). Unpack it with `python -m zipfile -e ml/ivpump_dataset.zip ml/`, or regenerate it byte-for-byte with `python ml/gen_dataset.py`. Column descriptions are in [ml/DATASET.md](ml/DATASET.md).
+
 ## Headless / scripted runs
 
 The simulator is a normal CLI. Commands prefixed with `@<tick_ms>` are scheduled, so datasets are reproducible by seed:
